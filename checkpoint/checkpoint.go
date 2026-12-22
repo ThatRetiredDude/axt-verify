@@ -235,6 +235,9 @@ func parseBody(text []byte, origin string) (uint64, []byte, error) {
 	if len(body.Hash) != rfc6962.DefaultHasher.Size() {
 		return 0, nil, fmt.Errorf("%w: root hash is %d bytes", ErrMalformed, len(body.Hash))
 	}
+	if body.Size == 0 && !bytes.Equal(body.Hash, rfc6962.DefaultHasher.EmptyRoot()) {
+		return 0, nil, fmt.Errorf("%w: empty tree has non-canonical root hash", ErrMalformed)
+	}
 	return body.Size, body.Hash, nil
 }
 
@@ -275,6 +278,12 @@ func VerifyConsistency(older, newer Checkpoint, hashes [][]byte) error {
 	}
 	if newer.Size < older.Size {
 		return fmt.Errorf("%w: tree shrank from %d to %d leaves", ErrProof, older.Size, newer.Size)
+	}
+	if older.Size == 0 && !bytes.Equal(older.Hash, rfc6962.DefaultHasher.EmptyRoot()) {
+		return fmt.Errorf("%w: empty tree has non-canonical root hash", ErrProof)
+	}
+	if newer.Size == 0 && !bytes.Equal(newer.Hash, rfc6962.DefaultHasher.EmptyRoot()) {
+		return fmt.Errorf("%w: empty tree has non-canonical root hash", ErrProof)
 	}
 	if err := proof.VerifyConsistency(rfc6962.DefaultHasher, older.Size, newer.Size, hashes, older.Hash, newer.Hash); err != nil {
 		return fmt.Errorf("%w: consistency from tree size %d to %d: %w", ErrProof, older.Size, newer.Size, err)

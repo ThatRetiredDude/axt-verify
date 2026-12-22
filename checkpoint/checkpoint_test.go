@@ -101,6 +101,7 @@ func TestVerify_Rejections(t *testing.T) {
 		{"short root", logOnly, l.SignedNote(origin + "\n5\nAAAA\n"), checkpoint.ErrMalformed},
 		{"negative size", logOnly, l.SignedNote(origin + "\n-1\n" + root + "\n"), checkpoint.ErrMalformed},
 		{"hex size", logOnly, l.SignedNote(origin + "\n0x5\n" + root + "\n"), checkpoint.ErrMalformed},
+		{"empty tree non-canonical root", logOnly, l.CheckpointFor(origin, 0, make([]byte, 32)), checkpoint.ErrMalformed},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -150,15 +151,17 @@ func TestProofs(t *testing.T) {
 	}
 	h3 := rfc6962.DefaultHasher.HashLeaf(l.Entry(3))
 	bad := map[string]error{
-		"wrong leaf":     checkpoint.VerifyInclusion(cp13, 3, rfc6962.DefaultHasher.HashLeaf([]byte("forged")), l.InclusionProof(3, 13)),
-		"wrong index":    checkpoint.VerifyInclusion(cp13, 4, h3, l.InclusionProof(3, 13)),
-		"index ≥ size":   checkpoint.VerifyInclusion(cp8, 9, h3, l.InclusionProof(3, 13)),
-		"other size":     checkpoint.VerifyInclusion(cp8, 3, h3, l.InclusionProof(3, 13)),
-		"short hash":     checkpoint.VerifyInclusion(cp13, 3, h3, [][]byte{{1, 2}}),
-		"too many":       checkpoint.VerifyInclusion(cp13, 3, h3, make([][]byte, 65)),
-		"rollback":       checkpoint.VerifyConsistency(cp13, cp8, nil),
-		"wrong proof":    checkpoint.VerifyConsistency(cp8, cp13, l.InclusionProof(3, 13)),
-		"same size fork": checkpoint.VerifyConsistency(cp8, checkpoint.Checkpoint{Size: 8, Hash: make([]byte, 32)}, nil),
+		"wrong leaf":                     checkpoint.VerifyInclusion(cp13, 3, rfc6962.DefaultHasher.HashLeaf([]byte("forged")), l.InclusionProof(3, 13)),
+		"wrong index":                    checkpoint.VerifyInclusion(cp13, 4, h3, l.InclusionProof(3, 13)),
+		"index ≥ size":                   checkpoint.VerifyInclusion(cp8, 9, h3, l.InclusionProof(3, 13)),
+		"other size":                     checkpoint.VerifyInclusion(cp8, 3, h3, l.InclusionProof(3, 13)),
+		"short hash":                     checkpoint.VerifyInclusion(cp13, 3, h3, [][]byte{{1, 2}}),
+		"too many":                       checkpoint.VerifyInclusion(cp13, 3, h3, make([][]byte, 65)),
+		"rollback":                       checkpoint.VerifyConsistency(cp13, cp8, nil),
+		"wrong proof":                    checkpoint.VerifyConsistency(cp8, cp13, l.InclusionProof(3, 13)),
+		"same size fork":                 checkpoint.VerifyConsistency(cp8, checkpoint.Checkpoint{Size: 8, Hash: make([]byte, 32)}, nil),
+		"non-canonical empty root older": checkpoint.VerifyConsistency(checkpoint.Checkpoint{Size: 0, Hash: make([]byte, 32)}, cp13, nil),
+		"non-canonical empty root newer": checkpoint.VerifyConsistency(cp0, checkpoint.Checkpoint{Size: 0, Hash: make([]byte, 32)}, nil),
 	}
 	for name, err := range bad {
 		if !errors.Is(err, checkpoint.ErrProof) {
@@ -224,5 +227,15 @@ func TestSignatures(t *testing.T) {
 	}
 	if got := checkpoint.Signatures([]byte(many.String())); len(got) != 16 {
 		t.Fatalf("got %d signatures, want the reported maximum of 16", len(got))
+	}
+}
+
+func TestParseTrusted_EmptyTreeCanonicalRoot(t *testing.T) {
+	l := newLog(t, 1)
+	if cp, err := checkpoint.ParseTrusted(l.Checkpoint(0), origin); err != nil || cp.Size != 0 {
+		t.Fatalf("canonical empty checkpoint: cp=%+v err=%v", cp, err)
+	}
+	if _, err := checkpoint.ParseTrusted(l.CheckpointFor(origin, 0, make([]byte, 32)), origin); !errors.Is(err, checkpoint.ErrMalformed) {
+		t.Fatalf("non-canonical empty checkpoint: err = %v, want ErrMalformed", err)
 	}
 }
